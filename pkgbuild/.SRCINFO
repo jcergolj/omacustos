@@ -12,6 +12,7 @@ pkgbase = omacustos-git
 	depends = qt6-declarative
 	depends = libarchive
 	depends = zlib
+	depends = libnotify
 	optdepends = proton-drive: Proton Drive CLI used for backup storage
 	optdepends = xdg-terminal-exec: Open the Proton CLI sign-in in your preferred terminal
 	provides = omacustos

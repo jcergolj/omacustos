@@ -301,6 +301,9 @@ before expecting scheduled backups to succeed.
 You can close OmaCustos: systemd starts the scheduler automatically at login and
 runs scheduled backups independently of the app. The app does not need to start
 at login or stay running in the background.
+If a backup detects that you need to sign in to Proton Drive again, the worker
+sends a desktop notification. Automatic retries do not repeat the alert while
+OmaCustos is waiting for sign-in.
 
 ## Desktop theme
 

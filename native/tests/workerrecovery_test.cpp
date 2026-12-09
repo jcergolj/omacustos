@@ -588,6 +588,12 @@ void WorkerRecoveryTest::archiveInterruptionRecovery()
     const int totalFiles = 3 * membersPerArchive;
     WorkerFixture fixture;
     QVERIFY(fixture.prepare(200000));
+    const QString notificationLog = fixture.directory.filePath("notifications");
+    const QString notifier = fixture.directory.filePath("notify-send");
+    QVERIFY(writeFile(notifier, "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$FIXTURE_NOTIFICATION_LOG\"\n"));
+    QVERIFY(QFile::setPermissions(notifier, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner));
+    fixture.environment.insert("FIXTURE_NOTIFICATION_LOG", notificationLog);
+    fixture.environment.insert("PATH", fixture.directory.path() + ':' + fixture.environment.value("PATH"));
     fixture.environment.insert("OMACUSTOS_INTERNAL_BOUNDED_ARCHIVES", "1");
     fixture.environment.insert("OMACUSTOS_INTERNAL_ARCHIVE_TARGET", QString::number(4 * membersPerArchive));
     fixture.environment.insert("FIXTURE_SIZE_ONLY", sizeOnly ? "yes" : "no");
@@ -624,6 +630,21 @@ void WorkerRecoveryTest::archiveInterruptionRecovery()
         QVERIFY(worker.waitForFinished(5000));
     } else QVERIFY2(fixture.run(), qPrintable(fixture.error));
     QVERIFY(fixture.runs.load());
+    if (boundary == "authentication") {
+        QCOMPARE(fixture.record().status, QString("authentication_required"));
+        QFile notification(notificationLog);
+        QVERIFY(notification.open(QIODevice::ReadOnly));
+        const QByteArray firstAlert = notification.readAll();
+        QVERIFY(firstAlert.contains("Proton Drive"));
+        QCOMPARE(firstAlert.count('\n'), 1);
+        fixture.runs.find("documents")->nextAttempt = QDateTime::currentDateTime().addSecs(-1);
+        QVERIFY(fixture.runs.save());
+        QVERIFY2(fixture.run(), qPrintable(fixture.error));
+        QCOMPARE(fixture.record().status, QString("authentication_required"));
+        QVERIFY(notification.readAll().isEmpty());
+    } else {
+        QVERIFY(!QFile::exists(notificationLog));
+    }
     const QString copy = fixture.record().remoteCopyPath;
     const auto transfersBefore = logEntries(fixture.directory.filePath("transfers.jsonl"));
     const int verifiedBefore = boundary == "finalization" || boundary == "failure" ? totalFiles

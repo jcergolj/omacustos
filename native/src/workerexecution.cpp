@@ -19,6 +19,7 @@
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QLockFile>
+#include <QProcess>
 #include <QSet>
 #include <QSysInfo>
 #include <QUuid>
@@ -200,6 +201,10 @@ int runBackupWorker(const QString &configuredPath, BackupPrerequisiteProbe &prer
         const QString proposedRoot = newDefault
             ? IncrementalWorker::root(*setIterator) + "/snapshots/" + QUuid::createUuid().toString(QUuid::WithoutBraces)
             : QDir(setIterator->remoteFolder(computerName)).filePath(copy);
+        const auto &runs = runStore.records();
+        const bool signInAlreadyRequired = std::any_of(runs.cbegin(), runs.cend(), [](const BackupRunRecord &run) {
+            return run.status == QStringLiteral("authentication_required");
+        });
         BackupRunRecord record;
         if (!runStore.beginAttempt(setId, proposedRoot, &record, &error)) {
             qCritical().noquote() << error;
@@ -393,9 +398,24 @@ int runBackupWorker(const QString &configuredPath, BackupPrerequisiteProbe &prer
 
             return 1;
         }
+        const auto *completed = runStore.find(setId);
+        if (!signInAlreadyRequired && completed && completed->status == QStringLiteral("authentication_required")) {
+            QProcess notifier;
+            notifier.start(QStringLiteral("notify-send"), {
+                QStringLiteral("--app-name=OmaCustos"),
+                QStringLiteral("Proton Drive sign-in required"),
+                QStringLiteral("OmaCustos could not complete a backup. Sign in to Proton Drive from OmaCustos to resume backups.")
+            });
+            if (!notifier.waitForFinished(3000) || notifier.exitStatus() != QProcess::NormalExit || notifier.exitCode() != 0) {
+                if (notifier.state() != QProcess::NotRunning) {
+                    notifier.kill();
+                    notifier.waitForFinished();
+                }
+                qWarning("Could not send the Proton Drive sign-in notification.");
+            }
+        }
         // A final manifest is the durable outcome; checkpoints for terminal work
         // are no longer needed. Interrupted/paused work keeps its journal.
-        const auto *completed = runStore.find(setId);
         if (!incremental && completed && !completed->unfinished) QDir(options.continuationDirectory).removeRecursively();
         if (!incremental && !manifestPath.isEmpty()) QDir(QFileInfo(manifestPath).absolutePath()).removeRecursively();
     }
